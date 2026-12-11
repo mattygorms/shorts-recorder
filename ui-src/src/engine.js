@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Ported 1:1 from v2.2 app/index.html. DOM is rendered by React (App.tsx) with the same element ids.
 import {B} from './bridge'
-import {parseLocks, serializeLocks, shouldKeep, isLockFile, isLockedName, sortVisible, parseCreatedMs, clearLock, canDelete, LOCK_FILE} from './scriptFilter.js'
+import {parseLocks, serializeLocks, isMetaFile, isLockedName, sortVisible, parseCreatedMs, clearLock, canDelete, LOCK_FILE, PENDING_FILE, planRetention, parsePending, serializePending, clearPending, pendingEntered} from './scriptFilter.js'
 export function startEngine(){
 // React owns the onclick property on its elements, so engine click handlers live in H and are dispatched by id.
 // v3.1: the script list and mic picker are React components; these shims keep the v2 select-style engine code unchanged.
@@ -30,19 +30,25 @@ async function setRoot(h){S.root=h;$('rootName').textContent=h.name||'Folder';aw
 CLK['rootBtn']=async()=>{if(!window.showDirectoryPicker)return toast('Open this in Edge or Chrome via the launcher');try{await setRoot(await showDirectoryPicker({id:'shortsroot',mode:'readwrite',startIn:'documents'}))}catch(e){}};
 async function readLocks(sd){try{const f=await (await sd.getFileHandle(LOCK_FILE)).getFile();return parseLocks(await f.text())}catch(e){return {}}}
 async function writeLocks(sd,locks){const body=serializeLocks(locks).replace(/\r?\n/g,'\r\n');const w=await (await sd.getFileHandle(LOCK_FILE,{create:true})).createWritable();await w.write(body);await w.close()}
+async function readPending(sd){try{const f=await (await sd.getFileHandle(PENDING_FILE)).getFile();return parsePending(await f.text())}catch(e){return {}}}
+async function writePending(sd,pending){const body=serializePending(pending).replace(/\r?\n/g,'\r\n');const w=await (await sd.getFileHandle(PENDING_FILE,{create:true})).createWritable();await w.write(body);await w.close()}
 async function loadList(opts){opts=opts||{};const sel=SEL;sel.length=1;if(!S.root||!await perm(S.root))return;
  const sd=await S.root.getDirectoryHandle('scripts',{create:true});const rows=[];
- for await(const [k,h] of sd.entries()){if(h.kind!='file'||isLockFile(k)||!/\.(txt|json)$/i.test(k))continue;
+ for await(const [k,h] of sd.entries()){if(h.kind!='file'||isMetaFile(k)||!/\.(txt|json)$/i.test(k))continue;
   try{const f=await h.getFile();const o=parseScript(k,await f.text());rows.push({k,created:createdMs(o,f),title:o.title&&o.title!==k.toLowerCase().replace(/\.(txt|json)$/,'')?o.title:null,game:o.game||null})}catch(e){rows.push({k,created:null})}}
- const locks=await readLocks(sd);const wiped=[];
- if(!S.rec){let dd=null;for(const r of rows){if(shouldKeep(r,locks))continue;try{if(!dd)dd=await sd.getDirectoryHandle('_deleted',{create:true});const dest=await moveFile(sd,dd,r.k);wiped.push(r.k);if(S.script&&S.script.file===r.k)S.script.file=null;if(localStorage.lastScript===r.k)localStorage.removeItem('lastScript')}catch(e){toast('Could not move '+r.k+' to Deleted: '+e.message)}}}
- const visible=sortVisible(rows.filter(r=>!wiped.includes(r.k)).map(r=>({k:r.k,created:r.created,title:r.title||null,game:r.game||null,locked:isLockedName(locks,r.k)})));
+ const locks=await readLocks(sd);const pending=await readPending(sd);const now=Date.now();
+ const plan=planRetention(rows,locks,pending,now,{wipe:!S.rec});const wiped=[];
+ if(!S.rec){let dd=null;for(const k of plan.wipe){try{if(!dd)dd=await sd.getDirectoryHandle('_deleted',{create:true});await moveFile(sd,dd,k);wiped.push(k);if(S.script&&S.script.file===k)S.script.file=null;if(localStorage.lastScript===k)localStorage.removeItem('lastScript')}catch(e){toast('Could not move '+k+' to Deleted: '+e.message)}}}
+ let savePending=plan.pending;for(const k of wiped)savePending=clearPending(savePending,k);
+ if(serializePending(savePending)!==serializePending(pending)){try{await writePending(sd,savePending)}catch(e){toast('Could not save pending deletion: '+e.message)}}
+ const failed=new Set(plan.wipe.filter(k=>!wiped.includes(k)));
+ const visible=sortVisible(plan.visible.concat(rows.filter(r=>failed.has(r.k)).map(r=>({...r,locked:false,pending:true,pendingSince:pendingEntered(pending,r.k)}))));
  for(const r of visible)sel.add(r);
  const n=visible.map(r=>r.k);const cur=S.script&&S.script.file;if(cur&&n.includes(cur))sel.value=cur;
  let dn=0;try{const dd=await sd.getDirectoryHandle('_deleted');for await(const [k,h] of dd.entries())if(h.kind=='file')dn++}catch(e){}$('binBtn').style.display=dn?'':'none';$('binBtn').title='Deleted scripts / restore ('+dn+')';
  const last=localStorage.lastScript;if(last&&n.includes(last)&&!S.script){sel.value=last;sel.onchange()}
- if(wiped.length&&!opts.quiet)toast(wiped.length+' older script'+(wiped.length===1?'':'s')+' moved to Deleted. Lock a script to keep it in the list.');
- return {names:n,wiped}}
+ if(wiped.length&&!opts.quiet)toast(wiped.length+' script'+(wiped.length===1?'':'s')+' moved to Deleted after 7 days in Pending Deletion.');
+ return {names:n,wiped,pending:visible.filter(r=>r.pending).map(r=>r.k)}}
 // ---------- script management: deletes are moves into scripts\_deleted\ (recoverable) ----------
 async function freeName(dir,name){const m=name.match(/^(.*?)(\.[^.]+)?$/);let k=name,i=1;for(;;){try{await dir.getFileHandle(k);k=m[1]+' ('+(++i)+')'+(m[2]||'')}catch(e){return k}}}
 async function moveFile(from,to,name){const f=await (await from.getFileHandle(name)).getFile();const dest=await freeName(to,name);const w=await (await to.getFileHandle(dest,{create:true})).createWritable();await w.write(await f.arrayBuffer());await w.close();
@@ -59,9 +65,10 @@ async function restoreScript(dname,orig){const sd=await S.root.getDirectoryHandl
 async function showBin(){const dd=await (await S.root.getDirectoryHandle('scripts')).getDirectoryHandle('_deleted',{create:true});const n=[];for await(const [k,h] of dd.entries())if(h.kind=='file')n.push(k);n.sort();
  B.set({bin:n})}
 B.restore=async k=>{await restoreScript(k);const b=B.get().bin.filter(x=>x!==k);B.set({bin:b.length?b:null})};
-CLK['refBtn']=async()=>{const r=await loadList({quiet:true});if(r)toast(r.wiped.length?r.names.length+' scripts · '+r.wiped.length+' older moved to Deleted':r.names.length+' scripts')};CLK['delBtn']=()=>delScript();CLK['binBtn']=showBin;
+CLK['refBtn']=async()=>{const r=await loadList({quiet:true});if(r)toast(r.wiped.length?r.names.length+' scripts · '+r.wiped.length+' moved to Deleted after Pending Deletion':r.names.length+' scripts')};CLK['delBtn']=()=>delScript();CLK['binBtn']=showBin;
 B.pick=async k=>{if(k===SEL.value&&S.script&&S.script.file===k)return;SEL.value=k;await SEL.onchange();SEL.value=S.script&&S.script.file||''};B.del=k=>delScript(k);B.pickMic=id=>{MIC.value=id;MIC.onchange()};
-B.toggleLock=async k=>{if(!k||!S.root||!await perm(S.root))return toast('No folder access');try{const sd=await S.root.getDirectoryHandle('scripts');let locks=await readLocks(sd);const on=!isLockedName(locks,k);if(on)locks[k]=true;else locks=clearLock(locks,k);await writeLocks(sd,locks);const r=await loadList({quiet:true});if(!on&&r&&r.wiped.includes(k))toast('Unlocked — moved to Deleted (older than yesterday)','Undo',async()=>{await restoreScript(k)},6000);else toast(on?'Locked — this script stays in the list':'Unlocked')}catch(e){toast('Could not update lock: '+e.message)}};
+B.keep=async k=>{if(!k||!S.root||!await perm(S.root))return toast('No folder access');try{const sd=await S.root.getDirectoryHandle('scripts');const locks=await readLocks(sd);if(!isLockedName(locks,k)){locks[k]=true;await writeLocks(sd,locks)}await loadList({quiet:true});toast('Kept — locked so it stays in the list')}catch(e){toast('Could not keep script: '+e.message)}};
+B.toggleLock=async k=>{if(!k||!S.root||!await perm(S.root))return toast('No folder access');try{const sd=await S.root.getDirectoryHandle('scripts');let locks=await readLocks(sd);const on=!isLockedName(locks,k);if(on)locks[k]=true;else locks=clearLock(locks,k);await writeLocks(sd,locks);const r=await loadList({quiet:true});if(on)toast('Locked — this script stays in the list');else if(r&&r.pending.includes(k))toast('Unlocked — in Pending Deletion for 7 days','Undo',async()=>{await B.keep(k)},6000);else toast('Unlocked')}catch(e){toast('Could not update lock: '+e.message)}};
 let refT=0;addEventListener('focus',()=>{if(S.root&&!S.rec&&Date.now()-refT>1500){refT=Date.now();loadList().catch(()=>{})}});
 SEL.onchange=async()=>{const n=SEL.value;if(!n)return;try{const f=await (await (await S.root.getDirectoryHandle('scripts')).getFileHandle(n)).getFile();const o=parseScript(n,await f.text());o.file=n;await useScript(o);localStorage.lastScript=n}catch(e){toast('Could not read '+n)}};
 CLK['pasteBtn']=()=>B.set({paste:true});

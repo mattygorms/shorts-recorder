@@ -153,6 +153,7 @@ html{color-scheme:dark}
 #scriptList { min-width: 0; width: 100%; overflow-x: hidden; }
 #scriptList [data-k] { min-width: 0; width: 100%; overflow: hidden; }
 #scriptList .rowLock,
+#scriptList .rowKeep,
 #scriptList .rowDel,
 #scriptList .rowDelWrap { flex-shrink: 0; }
 #side { min-width: 0; overflow-x: hidden; }
