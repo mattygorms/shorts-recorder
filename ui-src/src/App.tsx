@@ -16,6 +16,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { B } from "./bridge"
 import { startEngine } from "./engine"
 import { updateView } from "./updateBadge.js"
+import { pendingDeleteLabel } from "./scriptFilter.js"
 
 const useUI = () => useSyncExternalStore(B.sub, B.get)
 
@@ -140,15 +141,17 @@ function ScriptList() {
     {ui.scripts.length > 6 && <div className="relative mb-1.5"><Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input id="scriptFilter" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter scripts" className="h-7 pl-7 text-xs" /></div>}
     <ScrollArea className="min-w-0 h-[min(40vh,380px)] rounded-md border bg-background/40">
       <div id="scriptList" role="listbox" aria-label="Scripts (Del deletes the selected script)" onKeyDown={onKey} className="min-w-0 w-full overflow-x-hidden p-1">
-        {!ui.scripts.length && <p className="px-2 py-3 text-xs text-muted-foreground">No scripts from today or yesterday. Lock a script to keep it in the list, or restore one from Deleted.</p>}
+        {!ui.scripts.length && <p className="px-2 py-3 text-xs text-muted-foreground">No scripts from today or yesterday. Older unlocked scripts stay in Pending Deletion for 7 days. Lock a script to keep it, or restore one from Deleted.</p>}
         {ui.scripts.length > 0 && !list.length && <p className="px-2 py-3 text-xs text-muted-foreground">No match.</p>}
         {(() => {
           const locked = list.filter((r) => r.locked)
-          const today = list.filter((r) => !r.locked)
+          const pending = list.filter((r) => r.pending && !r.locked)
+          const today = list.filter((r) => !r.locked && !r.pending)
           const row = (r: typeof list[number]) => {
             const k = r.k
             const sel = k === ui.cur
             const when = fmtCreated(r.created)
+            const due = r.pending ? pendingDeleteLabel(r.pendingSince) : ""
             return <div key={k} data-k={k} role="option" aria-selected={sel} tabIndex={sel || (!ui.cur && k === list[0]?.k) ? 0 : -1}
               onClick={() => B.pick(k)}
               className={"group/row flex min-h-10 w-full min-w-0 cursor-pointer items-center gap-1 overflow-hidden rounded-md py-1 pr-1 pl-2 text-sm outline-none select-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring/60 " + (sel ? "sel bg-accent font-medium text-accent-foreground" : "text-muted-foreground")}>
@@ -157,11 +160,17 @@ function ScriptList() {
                 {r.game && <span className="rowGame block truncate text-[10px] font-semibold uppercase tracking-wider text-amber-400" title={r.game}>{r.game}</span>}
                 <span className="rowTopic block truncate" title={topic(r) + " — " + name(k)}>{topic(r)}</span>
                 {when && <span className="block truncate text-[10px] font-normal tracking-wide text-muted-foreground/80" title={when}>{when}</span>}
+                {due && <span className="block truncate text-[10px] font-medium tracking-wide text-amber-400/90" title={due}>{due}</span>}
               </span>
-              <button type="button" tabIndex={-1} aria-label={(r.locked ? "Unlock " : "Lock ") + name(k)} aria-pressed={!!r.locked}
-                title={r.locked ? "Unlock (older scripts leave the list unless locked)" : "Lock (keep this script in the list)"}
-                onClick={(e) => { e.stopPropagation(); B.toggleLock(k) }}
-                className={"rowLock grid size-6 shrink-0 place-items-center rounded hover:bg-accent " + (r.locked ? "text-amber-400" : "text-muted-foreground")}>{r.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}</button>
+              {r.pending
+                ? <button type="button" tabIndex={-1} aria-label={"Keep " + name(k)}
+                    title="Keep this script — locks it so it stays in the list and won't be deleted"
+                    onClick={(e) => { e.stopPropagation(); B.keep(k) }}
+                    className="rowKeep shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-amber-400 hover:bg-accent">Keep</button>
+                : <button type="button" tabIndex={-1} aria-label={(r.locked ? "Unlock " : "Lock ") + name(k)} aria-pressed={!!r.locked}
+                    title={r.locked ? "Unlock (older scripts move to Pending Deletion for 7 days)" : "Lock (keep this script in the list)"}
+                    onClick={(e) => { e.stopPropagation(); B.toggleLock(k) }}
+                    className={"rowLock grid size-6 shrink-0 place-items-center rounded hover:bg-accent " + (r.locked ? "text-amber-400" : "text-muted-foreground")}>{r.locked ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}</button>}
               <span className="rowDelWrap shrink-0" title={r.locked ? "Unlock to delete" : "Delete (moves it to scripts\_deleted)"}>
                 <button type="button" tabIndex={-1} disabled={!!r.locked} aria-disabled={!!r.locked} aria-label={r.locked ? "Unlock to delete " + name(k) : "Delete " + name(k)}
                   onClick={(e) => { e.stopPropagation(); if (!r.locked) B.del(k) }}
@@ -169,10 +178,11 @@ function ScriptList() {
               </span>
             </div>
           }
-          const label = (text: string) => <p className="px-2 pt-1.5 pb-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">{text}</p>
+          const label = (text: string, hint?: string) => <p className="px-2 pt-1.5 pb-0.5 text-[10px] font-medium tracking-wider text-muted-foreground uppercase" title={hint}>{text}</p>
           return <>
             {locked.length > 0 && <>{label("Locked")}{locked.map(row)}</>}
-            {today.length > 0 && <>{(locked.length > 0) && label("Recent")}{today.map(row)}</>}
+            {today.length > 0 && <>{(locked.length > 0 || pending.length > 0) && label("Recent")}{today.map(row)}</>}
+            {pending.length > 0 && <>{label("Pending Deletion", "Older unlocked scripts stay here for 7 days, then move to Deleted. Keep locks a script so it stays.")}{pending.map(row)}</>}
           </>
         })()}
       </div>

@@ -1,4 +1,4 @@
-SHORTS RECORDER v3.4.0  -  record MattyGorm Shorts narration in one take
+SHORTS RECORDER v3.5.0  -  record MattyGorm Shorts narration in one take
 =====================================================================
 
 INSTALL / UPGRADE FROM v1 (one time)
@@ -60,19 +60,29 @@ MANAGING SCRIPTS
   Click the lock icon on a row to keep that script in the list; locked
   scripts stay at the top in a Locked group. Lock state is saved in
   scripts\locked.json (not in the script file), so it survives the file
-  being rewritten.
-  On launch and on Refresh, older unlocked scripts are MOVED to
-  scripts\_deleted\, never erased. Restore brings one back and locks it
-  so it isn't moved again. Unlocking an older script also moves it to
-  Deleted (Undo in the popup for 6 s).
+  being rewritten. Locked scripts are never auto-deleted and never move
+  to Pending Deletion.
+  Older unlocked scripts move into a Pending Deletion section at the
+  bottom of the list, where you can still select and record them. They stay there for 7 days (7×24 hours) from the
+  moment they leave the today/yesterday window. That moment is saved in
+  scripts\pending.json, so closing the app does not shorten the week: a
+  script created several days ago that you have not recorded yet shows up
+  in Pending Deletion the next time you open the app, and then has a full
+  week. After those 7 days, launch or Refresh MOVES the file to
+  scripts\_deleted\, never erased.
+  Each pending row has Keep. Keep locks the script and puts it back in the
+  Locked group, so the next refresh or restart will not sweep it into
+  Pending Deletion again. Unlocking an older script sends it to Pending
+  Deletion for a fresh 7 days (Undo in the popup re-locks it for 6 s).
   Refresh button (next to the script menu) re-reads scripts\ without
   reloading; the list also refreshes when you switch back to the window.
-  Each row always shows a lock icon and a trash icon. A locked script cannot
-  be deleted (the trash icon is grayed out: "Unlock to delete") until you
-  unlock it, including with the Del key. Trash (or Del while the script menu
-  is focused) on an unlocked script MOVES it to scripts\_deleted\, never
-  erased. Undo in the popup for 6 s, or the restore button (shows when
-  anything is deleted) to bring it back.
+  Active rows show a lock icon and a trash icon. A pending row shows Keep
+  and a trash icon. A locked script cannot be deleted (the trash icon is
+  grayed out: "Unlock to delete") until you unlock it, including with the
+  Del key. Trash (or Del while the script menu is focused) on an unlocked
+  script, including one in Pending Deletion, MOVES it to scripts\_deleted\,
+  never erased. Undo in the popup for 6 s, or the restore button (shows when
+  anything is deleted) to bring it back. Restore locks the script.
   Your current take is kept. Exports/recordings are never touched.
 
 SCRIPT FILES (MattyGorm Shorts\scripts\)
@@ -104,4 +114,4 @@ BUILDING THE APP (v3+, developers only)
   which server.ps1 serves and the updater downloads exactly as before.
     cd ui-src && npm ci && npm run build      (writes ../app/index.html)
     python3 make-manifest.py https://raw.githubusercontent.com/mattygorms/shorts-recorder/main
-  The version lives in ui-src/index.html as window.APP_VERSION='x.y.z'. v3.4.0: game: header shown as an amber label above the topic in the script list and the teleprompter (title: is the topic); the filter searches game and topic; the list keeps scripts created today or yesterday (ET) plus locked ones. v3.3.3: script row titles truncate with an ellipsis so the lock and trash icons stay visible; the sidebar defaults to 420px and can be dragged wider (remembered). v3.3.2: Update badge is rendered from React state (so it no longer disappears on re-render) and the app re-checks for updates every 15 minutes. v3.3.1: lock and delete icons are always visible; locked scripts cannot be deleted until unlocked. v3.3: list shows only today's scripts plus locked ones; older unlocked scripts move to scripts\_deleted\; lock state in scripts\locked.json; restore auto-locks. v3.2: script list sorted by created date (newest first) with the date shown on each row; created: header supported. v3.1: script list + mic picker are React (no native <select>).
+  The version lives in ui-src/index.html as window.APP_VERSION='x.y.z'. v3.5.0: older unlocked scripts move to a Pending Deletion section for 7 days (entry time in scripts\pending.json) before scripts\_deleted\; Keep locks one so it stays. v3.4.0: game: header shown as an amber label above the topic in the script list and the teleprompter (title: is the topic); the filter searches game and topic; the list keeps scripts created today or yesterday (ET) plus locked ones. v3.3.3: script row titles truncate with an ellipsis so the lock and trash icons stay visible; the sidebar defaults to 420px and can be dragged wider (remembered). v3.3.2: Update badge is rendered from React state (so it no longer disappears on re-render) and the app re-checks for updates every 15 minutes. v3.3.1: lock and delete icons are always visible; locked scripts cannot be deleted until unlocked. v3.3: list shows only today's scripts plus locked ones; older unlocked scripts move to scripts\_deleted\; lock state in scripts\locked.json; restore auto-locks. v3.2: script list sorted by created date (newest first) with the date shown on each row; created: header supported. v3.1: script list + mic picker are React (no native <select>).
