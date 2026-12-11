@@ -1,10 +1,10 @@
 {
-  "version": "3.5.0",
+  "version": "3.5.1",
   "files": [
     {
       "path": "app/index.html",
       "url": "https://raw.githubusercontent.com/mattygorms/shorts-recorder/main/app/index.html",
-      "sha256": "3b770551e2b5c14dd29619dfc5e1f5f4e016fe51ab37fa85b9e06013272bdc92"
+      "sha256": "78c68e806857b0792dcdffaaf302e0c5f9f5a579596018dd279b3165919ad46d"
     },
     {
       "path": "server.ps1",
