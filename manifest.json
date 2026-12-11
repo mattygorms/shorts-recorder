@@ -1,10 +1,15 @@
 {
-  "version": "3.5.1",
+  "version": "3.5.2",
   "files": [
     {
       "path": "app/index.html",
       "url": "https://raw.githubusercontent.com/mattygorms/shorts-recorder/main/app/index.html",
-      "sha256": "78c68e806857b0792dcdffaaf302e0c5f9f5a579596018dd279b3165919ad46d"
+      "sha256": "a20df9fead43a5f15ad1f40c7bcc7155b71db46b0798712014408178480cdc93"
+    },
+    {
+      "path": "app/favicon.ico",
+      "url": "https://raw.githubusercontent.com/mattygorms/shorts-recorder/main/app/favicon.ico",
+      "sha256": "d27209440f45da1f87c58f94a534704b73e884d1026b7fc528fe5827fc766387"
     },
     {
       "path": "server.ps1",
